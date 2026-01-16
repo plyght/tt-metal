@@ -2,18 +2,56 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Optional
+
 import torch
 import ttnn
 
 
 def patchify(
-    config,
-    past_values,
-    device=None,
-):
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+) -> ttnn.Tensor:
+    """
+    Convert time series into patches (subseries segments) for transformer processing.
+
+    Args:
+        config: PatchTSTConfig with patch_length and patch_stride parameters.
+        past_values: Time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+
+    Returns:
+        Patches tensor of shape (batch, num_patches, patch_length*channels).
+    """
+    if config is None:
+        raise ValueError("config cannot be None")
+    if past_values is None:
+        raise ValueError("past_values cannot be None")
+
+    if len(past_values.shape) != 3:
+        raise ValueError(
+            f"Expected past_values to have 3 dimensions [batch_size, sequence_length, num_channels], got {len(past_values.shape)} dimensions with shape {past_values.shape}"
+        )
+
     batch_size, sequence_length, num_channels = past_values.shape
+
+    if batch_size <= 0:
+        raise ValueError(f"batch_size must be > 0, got {batch_size}")
+    if sequence_length <= 0:
+        raise ValueError(f"sequence_length must be > 0, got {sequence_length}")
+    if num_channels <= 0:
+        raise ValueError(f"num_channels must be > 0, got {num_channels}")
+
     patch_length = config.patch_length
     patch_stride = config.patch_stride
+
+    if patch_length is None or patch_length <= 0:
+        raise ValueError(f"config.patch_length must be > 0, got {patch_length}")
+    if patch_stride is None or patch_stride <= 0:
+        raise ValueError(f"config.patch_stride must be > 0, got {patch_stride}")
+    if sequence_length < patch_length:
+        raise ValueError(f"sequence_length ({sequence_length}) must be >= patch_length ({patch_length})")
 
     num_patches = (sequence_length - patch_length) // patch_stride + 1
 
@@ -38,13 +76,52 @@ def patchify(
 
 
 def patchify_channel_independent(
-    config,
-    past_values,
-    device=None,
-):
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+) -> ttnn.Tensor:
+    """
+    Convert time series into patches with channel-independent processing.
+
+    Each channel is patchified separately and stacked, enabling parallel processing
+    with shared transformer weights across channels.
+
+    Args:
+        config: PatchTSTConfig with patch_length and patch_stride parameters.
+        past_values: Time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+
+    Returns:
+        Patches tensor of shape (batch*channels, num_patches, patch_length).
+    """
+    if config is None:
+        raise ValueError("config cannot be None")
+    if past_values is None:
+        raise ValueError("past_values cannot be None")
+
+    if len(past_values.shape) != 3:
+        raise ValueError(
+            f"Expected past_values to have 3 dimensions [batch_size, sequence_length, num_channels], got {len(past_values.shape)} dimensions with shape {past_values.shape}"
+        )
+
     batch_size, sequence_length, num_channels = past_values.shape
+
+    if batch_size <= 0:
+        raise ValueError(f"batch_size must be > 0, got {batch_size}")
+    if sequence_length <= 0:
+        raise ValueError(f"sequence_length must be > 0, got {sequence_length}")
+    if num_channels <= 0:
+        raise ValueError(f"num_channels must be > 0, got {num_channels}")
+
     patch_length = config.patch_length
     patch_stride = config.patch_stride
+
+    if patch_length is None or patch_length <= 0:
+        raise ValueError(f"config.patch_length must be > 0, got {patch_length}")
+    if patch_stride is None or patch_stride <= 0:
+        raise ValueError(f"config.patch_stride must be > 0, got {patch_stride}")
+    if sequence_length < patch_length:
+        raise ValueError(f"sequence_length ({sequence_length}) must be >= patch_length ({patch_length})")
 
     num_patches = (sequence_length - patch_length) // patch_stride + 1
 

@@ -4,6 +4,7 @@
 
 import torch
 import ttnn
+from models.demos.patchtst.utils.device_utils import get_compute_kernel_config
 
 
 def patch_value_embedding_optimized(
@@ -25,11 +26,7 @@ def patch_value_embedding_optimized(
         bias=parameters.value_embedding.bias,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     return embeddings
@@ -54,11 +51,7 @@ def patch_value_embedding_channel_independent_optimized(
         bias=parameters.value_embedding.bias,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     return embeddings
@@ -80,9 +73,7 @@ def add_positional_encoding_optimized(
     positional_encoding = parameters.positional_encoding
     positional_encoding = ttnn.to_layout(positional_encoding, ttnn.TILE_LAYOUT)
 
-    positional_encoding = ttnn.slice(
-        positional_encoding, [0, 0, 0], [1, num_patches, d_model]
-    )
+    positional_encoding = ttnn.slice(positional_encoding, [0, 0, 0], [1, num_patches, d_model])
 
     embeddings = ttnn.add(
         embeddings,

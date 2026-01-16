@@ -4,6 +4,7 @@
 
 import torch
 import ttnn
+from models.demos.patchtst.utils.device_utils import get_compute_kernel_config
 
 
 def forecasting_head_optimized(
@@ -29,11 +30,7 @@ def forecasting_head_optimized(
         bias=parameters.bias,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     return predictions
@@ -60,11 +57,7 @@ def classification_head_optimized(
         bias=parameters.bias,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     return logits
@@ -91,11 +84,7 @@ def regression_head_optimized(
         bias=parameters.bias,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     return output

@@ -2,6 +2,8 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Optional, Tuple
+
 import torch
 import ttnn
 
@@ -12,7 +14,11 @@ from models.demos.patchtst.tt.embedding import (
     add_positional_encoding,
     add_cls_token,
 )
-from models.demos.patchtst.tt.positional_encoding import create_sinusoidal_positional_encoding
+from models.demos.patchtst.tt.positional_encoding import (
+    create_sinusoidal_positional_encoding,
+    create_learnable_positional_encoding,
+    create_positional_encoding,
+)
 from models.demos.patchtst.tt.transformer_encoder import transformer_encoder
 from models.demos.patchtst.tt.channel_attention import channel_attention
 from models.demos.patchtst.tt.heads import (
@@ -25,18 +31,30 @@ from models.demos.patchtst.tt.masking import random_masking, forecast_masking
 
 
 def patchtst_model(
-    config,
-    past_values,
-    device=None,
-    channel_independent=True,
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+    channel_independent: bool = True,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    Core PatchTST encoder model that transforms time series into learned representations.
+
+    Args:
+        config: PatchTSTConfig with model architecture settings.
+        past_values: Input time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+        channel_independent: If True, process each channel separately with shared weights.
+        parameters: Model parameters including embeddings and encoder weights.
+
+    Returns:
+        Encoder output tensor of shape (batch, num_patches, d_model) for channel-mixed mode,
+        or (batch*channels, num_patches, d_model) for channel-independent mode.
+    """
     if channel_independent:
         patches = patchify_channel_independent(config, past_values, device=device)
-        embeddings = patch_value_embedding_channel_independent(
-            config, patches, device=device, parameters=parameters
-        )
+        embeddings = patch_value_embedding_channel_independent(config, patches, device=device, parameters=parameters)
     else:
         patches = patchify(config, past_values, device=device)
         embeddings = patch_value_embedding(config, patches, device=device, parameters=parameters)
@@ -51,13 +69,26 @@ def patchtst_model(
 
 
 def patchtst_for_prediction(
-    config,
-    past_values,
-    device=None,
-    channel_independent=True,
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+    channel_independent: bool = True,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    PatchTST model for time series forecasting tasks.
+
+    Args:
+        config: PatchTSTConfig with forecast horizon in prediction_length.
+        past_values: Input time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+        channel_independent: If True, process each channel separately with shared weights.
+        parameters: Model parameters including encoder and forecasting head weights.
+
+    Returns:
+        Forecast predictions tensor of shape (batch, prediction_length, channels).
+    """
     encoder_output = patchtst_model(
         config,
         past_values,
@@ -82,14 +113,28 @@ def patchtst_for_prediction(
 
 
 def patchtst_for_classification(
-    config,
-    past_values,
-    device=None,
-    channel_independent=False,
-    use_cls_token=True,
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+    channel_independent: bool = False,
+    use_cls_token: bool = True,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    PatchTST model for time series classification tasks.
+
+    Args:
+        config: PatchTSTConfig with num_targets specifying number of classes.
+        past_values: Input time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+        channel_independent: If True, process each channel separately with shared weights.
+        use_cls_token: If True, prepend CLS token and use for classification.
+        parameters: Model parameters including encoder and classification head weights.
+
+    Returns:
+        Classification logits tensor of shape (batch, num_targets).
+    """
     if channel_independent:
         patches = patchify_channel_independent(config, past_values, device=device)
         embeddings = patch_value_embedding_channel_independent(
@@ -99,15 +144,15 @@ def patchtst_for_classification(
         patches = patchify(config, past_values, device=device)
         embeddings = patch_value_embedding(config, patches, device=device, parameters=parameters.model)
 
-    if use_cls_token and hasattr(parameters.model, 'cls_token'):
+    if use_cls_token and hasattr(parameters.model, "cls_token"):
         embeddings = add_cls_token(config, embeddings, device=device, parameters=parameters.model)
-    
+
     embeddings = add_positional_encoding(config, embeddings, device=device, parameters=parameters.model)
 
     encoder_output = transformer_encoder(
         config, embeddings, attention_mask=None, device=device, parameters=parameters.model.encoder
     )
-    
+
     if use_cls_token:
         cls_output = ttnn.slice(encoder_output, [0, 0, 0], [encoder_output.shape[0], 1, encoder_output.shape[2]])
         cls_output = ttnn.squeeze(cls_output, 1)
@@ -126,13 +171,26 @@ def patchtst_for_classification(
 
 
 def patchtst_for_regression(
-    config,
-    past_values,
-    device=None,
-    channel_independent=False,
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+    channel_independent: bool = False,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    PatchTST model for time series regression tasks.
+
+    Args:
+        config: PatchTSTConfig with num_targets specifying output dimension.
+        past_values: Input time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+        channel_independent: If True, process each channel separately with shared weights.
+        parameters: Model parameters including encoder and regression head weights.
+
+    Returns:
+        Regression output tensor of shape (batch, num_targets).
+    """
     encoder_output = patchtst_model(
         config,
         past_values,
@@ -147,16 +205,33 @@ def patchtst_for_regression(
 
 
 def patchtst_for_pretraining(
-    config,
-    past_values,
-    device=None,
-    channel_independent=True,
-    mask_type="random",
-    mask_ratio=0.4,
-    num_forecast_patches=1,
+    config: object,
+    past_values: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
+    channel_independent: bool = True,
+    mask_type: str = "random",
+    mask_ratio: float = 0.4,
+    num_forecast_patches: int = 1,
     *,
-    parameters,
-):
+    parameters: object,
+) -> Tuple[ttnn.Tensor, ttnn.Tensor]:
+    """
+    PatchTST model for self-supervised pre-training with masked reconstruction.
+
+    Args:
+        config: PatchTSTConfig with model architecture settings.
+        past_values: Input time series tensor of shape (batch, seq_len, channels).
+        device: Optional TTNN device for hardware acceleration.
+        channel_independent: If True, process each channel separately with shared weights.
+        mask_type: Masking strategy - "random" for BERT-style or "forecast" for future prediction.
+        mask_ratio: Fraction of patches to mask (0.0 to 1.0) when mask_type="random".
+        num_forecast_patches: Number of future patches to predict when mask_type="forecast".
+        parameters: Model parameters including encoder and pretraining head weights.
+
+    Returns:
+        Tuple of (reconstructed_patches, mask) where reconstructed has shape
+        (batch, num_patches, patch_length) and mask indicates masked positions.
+    """
     if channel_independent:
         patches = patchify_channel_independent(config, past_values, device=device)
         embeddings = patch_value_embedding_channel_independent(
@@ -185,9 +260,19 @@ def patchtst_for_pretraining(
 
 
 def preprocess_inputs(
-    past_values,
-    device,
-):
+    past_values: torch.Tensor,
+    device: ttnn.Device,
+) -> ttnn.Tensor:
+    """
+    Convert PyTorch time series tensors to TTNN format for hardware acceleration.
+
+    Args:
+        past_values: PyTorch tensor of shape (batch, seq_len, channels).
+        device: TTNN device for tensor placement.
+
+    Returns:
+        TTNN tensor with bfloat16 precision and tile layout.
+    """
     batch_size, sequence_length, num_channels = past_values.shape
 
     past_values_ttnn = ttnn.from_torch(

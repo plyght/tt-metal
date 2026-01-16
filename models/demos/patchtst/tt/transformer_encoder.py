@@ -2,20 +2,61 @@
 
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Optional
+
 import torch
 import ttnn
 
 
 def transformer_encoder_attention(
-    config,
-    hidden_states,
-    attention_mask=None,
-    device=None,
+    config: object,
+    hidden_states: ttnn.Tensor,
+    attention_mask: Optional[ttnn.Tensor] = None,
+    device: Optional[ttnn.Device] = None,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    Multi-head self-attention mechanism for transformer encoder.
+
+    Args:
+        config: PatchTSTConfig with num_attention_heads and model dimensions.
+        hidden_states: Input tensor of shape (batch, seq_len, hidden_size).
+        attention_mask: Optional attention mask for masking positions.
+        device: Optional TTNN device for hardware acceleration.
+        parameters: Parameters containing Q/K/V projection and output projection weights.
+
+    Returns:
+        Attention output tensor of shape (batch, seq_len, hidden_size).
+    """
+    if config is None:
+        raise ValueError("config cannot be None")
+    if hidden_states is None:
+        raise ValueError("hidden_states cannot be None")
+    if parameters is None:
+        raise ValueError("parameters cannot be None")
+
+    if len(hidden_states.shape) != 3:
+        raise ValueError(
+            f"Expected hidden_states to have 3 dimensions [batch_size, sequence_size, hidden_size], got {len(hidden_states.shape)} dimensions with shape {hidden_states.shape}"
+        )
+
     num_heads = config.num_attention_heads
+    if num_heads is None or num_heads <= 0:
+        raise ValueError(f"config.num_attention_heads must be > 0, got {num_heads}")
+
     batch_size, sequence_size, hidden_size = hidden_states.shape
+
+    if batch_size <= 0:
+        raise ValueError(f"batch_size must be > 0, got {batch_size}")
+    if sequence_size <= 0:
+        raise ValueError(f"sequence_size must be > 0, got {sequence_size}")
+    if hidden_size <= 0:
+        raise ValueError(f"hidden_size must be > 0, got {hidden_size}")
+
+    if hidden_size % num_heads != 0:
+        raise ValueError(f"hidden_size ({hidden_size}) must be evenly divisible by num_attention_heads ({num_heads})")
+
     head_size = hidden_size // num_heads
 
     query = ttnn.linear(
@@ -84,12 +125,31 @@ def transformer_encoder_attention(
 
 
 def transformer_encoder_feedforward(
-    config,
-    hidden_states,
-    device=None,
+    config: object,
+    hidden_states: ttnn.Tensor,
+    device: Optional[ttnn.Device] = None,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    Position-wise feed-forward network with GELU activation.
+
+    Args:
+        config: PatchTSTConfig with ffn_dim parameter.
+        hidden_states: Input tensor of shape (batch, seq_len, hidden_size).
+        device: Optional TTNN device for hardware acceleration.
+        parameters: Parameters containing fc1 and fc2 weights and biases.
+
+    Returns:
+        Feed-forward output tensor of shape (batch, seq_len, hidden_size).
+    """
+    if config is None:
+        raise ValueError("config cannot be None")
+    if hidden_states is None:
+        raise ValueError("hidden_states cannot be None")
+    if parameters is None:
+        raise ValueError("parameters cannot be None")
+
     intermediate = ttnn.linear(
         hidden_states,
         parameters.fc1.weight,
@@ -113,13 +173,35 @@ def transformer_encoder_feedforward(
 
 
 def transformer_encoder_layer(
-    config,
-    hidden_states,
-    attention_mask=None,
-    device=None,
+    config: object,
+    hidden_states: ttnn.Tensor,
+    attention_mask: Optional[ttnn.Tensor] = None,
+    device: Optional[ttnn.Device] = None,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    Single transformer encoder layer with attention and feed-forward sublayers.
+
+    Applies pre-normalization with residual connections.
+
+    Args:
+        config: PatchTSTConfig with model architecture settings.
+        hidden_states: Input tensor of shape (batch, seq_len, hidden_size).
+        attention_mask: Optional attention mask for masking positions.
+        device: Optional TTNN device for hardware acceleration.
+        parameters: Layer parameters including attention, FFN, and normalization weights.
+
+    Returns:
+        Layer output tensor of shape (batch, seq_len, hidden_size).
+    """
+    if config is None:
+        raise ValueError("config cannot be None")
+    if hidden_states is None:
+        raise ValueError("hidden_states cannot be None")
+    if parameters is None:
+        raise ValueError("parameters cannot be None")
+
     norm_eps = 1e-5
 
     residual = hidden_states
@@ -163,13 +245,33 @@ def transformer_encoder_layer(
 
 
 def transformer_encoder(
-    config,
-    hidden_states,
-    attention_mask=None,
-    device=None,
+    config: object,
+    hidden_states: ttnn.Tensor,
+    attention_mask: Optional[ttnn.Tensor] = None,
+    device: Optional[ttnn.Device] = None,
     *,
-    parameters,
-):
+    parameters: object,
+) -> ttnn.Tensor:
+    """
+    Stack of transformer encoder layers.
+
+    Args:
+        config: PatchTSTConfig with num_hidden_layers parameter.
+        hidden_states: Input tensor of shape (batch, seq_len, hidden_size).
+        attention_mask: Optional attention mask for masking positions.
+        device: Optional TTNN device for hardware acceleration.
+        parameters: Parameters containing all layer weights.
+
+    Returns:
+        Encoder output tensor of shape (batch, seq_len, hidden_size).
+    """
+    if config is None:
+        raise ValueError("config cannot be None")
+    if hidden_states is None:
+        raise ValueError("hidden_states cannot be None")
+    if parameters is None:
+        raise ValueError("parameters cannot be None")
+
     encoder_output = hidden_states
 
     for layer_idx, layer_parameters in enumerate(parameters.layers):

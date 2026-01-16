@@ -4,6 +4,7 @@
 
 import torch
 import ttnn
+from models.demos.patchtst.utils.device_utils import get_compute_kernel_config
 
 
 def fused_qkv_projection(
@@ -21,11 +22,7 @@ def fused_qkv_projection(
     if memory_config is None:
         memory_config = ttnn.L1_MEMORY_CONFIG
 
-    compute_kernel_config = ttnn.WormholeComputeKernelConfig(
-        math_fidelity=ttnn.MathFidelity.HiFi4,
-        math_approx_mode=False,
-        fp32_dest_acc_en=True,
-    )
+    compute_kernel_config = get_compute_kernel_config(device)
 
     query = ttnn.linear(
         hidden_states,
@@ -98,11 +95,7 @@ def transformer_encoder_attention_optimized(
         key,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     attention_scores = ttnn.multiply(
@@ -121,11 +114,7 @@ def transformer_encoder_attention_optimized(
         value,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     context_layer = ttnn.permute(context_layer, (0, 2, 1, 3))
@@ -139,11 +128,7 @@ def transformer_encoder_attention_optimized(
         bias=parameters.self_attn.out_proj.bias,
         memory_config=memory_config,
         dtype=ttnn.bfloat16,
-        compute_kernel_config=ttnn.WormholeComputeKernelConfig(
-            math_fidelity=ttnn.MathFidelity.HiFi4,
-            math_approx_mode=False,
-            fp32_dest_acc_en=True,
-        ),
+        compute_kernel_config=get_compute_kernel_config(device),
     )
 
     return output
@@ -160,11 +145,7 @@ def fused_ffn(
     if memory_config is None:
         memory_config = ttnn.L1_MEMORY_CONFIG
 
-    compute_kernel_config = ttnn.WormholeComputeKernelConfig(
-        math_fidelity=ttnn.MathFidelity.HiFi4,
-        math_approx_mode=False,
-        fp32_dest_acc_en=True,
-    )
+    compute_kernel_config = get_compute_kernel_config(device)
 
     intermediate = ttnn.linear(
         hidden_states,

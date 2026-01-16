@@ -4,6 +4,7 @@
 
 import torch
 import ttnn
+from models.demos.patchtst.utils.device_utils import get_compute_kernel_config
 
 
 def flash_attention_forward(
@@ -14,15 +15,31 @@ def flash_attention_forward(
     attention_mask=None,
     device=None,
     memory_config=None,
+    block_size=256,
 ):
+    """
+    Flash Attention forward pass with memory-efficient block processing.
+
+    Args:
+        config: Model configuration
+        query: Query tensor [batch_size, num_heads, seq_len, head_dim]
+        key: Key tensor [batch_size, num_heads, head_dim, seq_len]
+        value: Value tensor [batch_size, num_heads, seq_len, head_dim]
+        attention_mask: Optional attention mask
+        device: TTNN device
+        memory_config: Memory configuration for tensors
+        block_size: Block size for Flash Attention. Smaller values reduce memory but may
+                   decrease performance. Must be <= sequence length. Default: 256.
+
+    Returns:
+        Attention output tensor [batch_size, num_heads, seq_len, head_dim]
+    """
     batch_size, num_heads, seq_len, head_dim = query.shape
 
     if memory_config is None:
         memory_config = ttnn.L1_MEMORY_CONFIG
 
     scale = 1.0 / (head_dim**0.5)
-
-    block_size = min(256, seq_len)
     num_blocks = (seq_len + block_size - 1) // block_size
 
     output_blocks = []
@@ -89,11 +106,10 @@ def flash_attention_optimized(
     if memory_config is None:
         memory_config = ttnn.L1_MEMORY_CONFIG
 
-    compute_kernel_config = ttnn.WormholeComputeKernelConfig(
-        math_fidelity=ttnn.MathFidelity.HiFi4,
-        math_approx_mode=False,
-        fp32_dest_acc_en=True,
-    )
+    flash_attention_block_size = getattr(config, "flash_attention_block_size", 256)
+    block_size = min(flash_attention_block_size, sequence_size)
+
+    compute_kernel_config = get_compute_kernel_config(device)
 
     query = ttnn.linear(
         hidden_states,
@@ -142,6 +158,7 @@ def flash_attention_optimized(
         attention_mask=attention_mask,
         device=device,
         memory_config=memory_config,
+        block_size=block_size,
     )
 
     context_layer = ttnn.permute(context_layer, (0, 2, 1, 3))
